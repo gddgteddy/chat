@@ -1,0 +1,29 @@
+# secrets & runtime
+.env
+.env.local
+*.pem
+server/data/
+data/
+
+# dependencies & build junk
+node_modules/
+dist/
+release/
+out/
+*.log
+.DS_Store
+
+# desktop packager output (upload to server separately)
+desktop/dist/
+desktop/node_modules/
+
+# NEVER commit installers / client binaries (keep on server /opt/cas-chat/android-apk)
+*.apk
+*.dmg
+*.exe
+*.zip
+android-apk/
+
+# backups
+**/public.bak/
+*.bak

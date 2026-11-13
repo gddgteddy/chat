@@ -1,0 +1,49 @@
+{
+  "name": "cas-chat-mac",
+  "productName": "恰恰",
+  "version": "1.14.0",
+  "description": "恰恰聊天 — chat.cas.city Mac 客户端",
+  "main": "main.js",
+  "author": "cas.city",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "pack": "electron-builder --mac dir",
+    "dist": "electron-builder --mac dmg zip"
+  },
+  "build": {
+    "appId": "city.cas.chat",
+    "productName": "恰恰",
+    "copyright": "Copyright © cas.city",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "icons/**/*"
+    ],
+    "mac": {
+      "category": "public.app-category.social-networking",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": ["arm64"]
+        },
+        {
+          "target": "zip",
+          "arch": ["arm64"]
+        }
+      ],
+      "icon": "icons/icon.icns"
+    },
+    "dmg": {
+      "title": "恰恰"
+    }
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  }
+}

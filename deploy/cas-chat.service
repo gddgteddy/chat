@@ -1,0 +1,20 @@
+[Unit]
+Description=We Chat E2E messaging
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/opt/cas-chat/server
+Environment=NODE_ENV=production
+Environment=PORT=8787
+Environment=CAS_CHAT_WEB=/opt/cas-chat/server/public
+Environment=CAS_CHAT_DATA=/opt/cas-chat/data
+EnvironmentFile=-/opt/cas-chat/.env
+ExecStart=/usr/bin/node /opt/cas-chat/server/index.js
+Restart=always
+RestartSec=3
+MemoryMax=180M
+
+[Install]
+WantedBy=multi-user.target
