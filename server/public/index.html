@@ -22,42 +22,53 @@
         }
       } catch (e) { /* ignore */ }
       // HTML is no-store. When this shell id changes, clear SW/caches once and
-      // reload so open clients pick up 群聊 without asking users to tap refresh.
+      // reload so open clients pick up new web builds without asking users to tap refresh.
+      // Keep in sync with chat/web/src/clientBuild.js (CLIENT_BUILD).
       ;(function () {
-        var BUILD = 'group-send-soft-2026-11-09'
+        var BUILD = 'toast-preview-wide-2026-12-04'
         var KEY = 'cas-chat-shell-build'
         var FLAG = 'cas-chat-shell-reloading'
         try {
           if (sessionStorage.getItem(FLAG) === BUILD) {
+            // Reload landed — mark build only after navigation succeeded.
             sessionStorage.removeItem(FLAG)
             localStorage.setItem(KEY, BUILD)
             return
           }
           var prev = localStorage.getItem(KEY)
           if (prev === BUILD) return
+          var electronShell = false
+          try { electronShell = !!(window.casDesktop || /Electron/i.test(navigator.userAgent || '')) } catch (e) {}
+          if (electronShell && document.visibilityState === 'hidden') return
           sessionStorage.setItem(FLAG, BUILD)
-          localStorage.setItem(KEY, BUILD)
+          // Do NOT set KEY before replace succeeds — a frozen mid-reload must retry.
           if (!prev) {
             sessionStorage.removeItem(FLAG)
+            localStorage.setItem(KEY, BUILD)
             return
           }
           var finish = function () {
             var url = new URL(location.href)
             url.searchParams.set('_shell', BUILD)
+            url.searchParams.set('_r', String(Date.now()))
             location.replace(url.toString())
           }
           var tasks = []
-          if ('serviceWorker' in navigator) {
-            tasks.push(navigator.serviceWorker.getRegistrations().then(function (regs) {
-              return Promise.all(regs.map(function (r) { return r.unregister() }))
-            }).catch(function () {}))
-          }
+          // Prefer cache clear over SW unregister — unregister+reload freezes many Android WebViews.
           if (typeof caches !== 'undefined') {
             tasks.push(caches.keys().then(function (keys) {
               return Promise.all(keys.map(function (k) { return caches.delete(k) }))
             }).catch(function () {}))
           }
-          Promise.all(tasks).then(finish).catch(finish)
+          if ('serviceWorker' in navigator) {
+            tasks.push(navigator.serviceWorker.getRegistrations().then(function (regs) {
+              return Promise.all(regs.map(function (r) { return r.update().catch(function () {}) }))
+            }).catch(function () {}))
+          }
+          var done = false
+          var go = function () { if (done) return; done = true; finish() }
+          Promise.all(tasks).then(go).catch(go)
+          setTimeout(go, 2500)
         } catch (e) { /* ignore */ }
       })()
     </script>
@@ -88,9 +99,9 @@
       html.cas-desktop .sheet-danger { color: #9b2c2c !important; -webkit-text-fill-color: #9b2c2c !important; }
       html.cas-desktop .sheet-avatar { color: #f6f1e7 !important; -webkit-text-fill-color: #f6f1e7 !important; }
     </style>
-    <script type="module" crossorigin src="/assets/main-BZytowh9.js"></script>
+    <script type="module" crossorigin src="/assets/main-ae8d5bed.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/modulepreload-polyfill-B5Qt9EMX.js">
-    <link rel="stylesheet" crossorigin href="/assets/main-DHPqWFG4.css">
+    <link rel="stylesheet" crossorigin href="/assets/main-d017dd78.css">
   </head>
   <body>
     <div id="app"></div>
@@ -106,6 +117,6 @@
           return String(this).split(search).join(replacement)
         }
       }
-    </script>
+    </script>
   </body>
 </html>
