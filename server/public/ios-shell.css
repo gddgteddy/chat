@@ -1,0 +1,18 @@
+/* iOS native shell only. Android / Windows / Safari stay unchanged. */
+html.cas-ios-shell .link-apk,
+html.cas-ios-shell .auth-note {
+  display: none !important;
+}
+
+html.cas-ios-shell .auth-form {
+  padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+}
+
+html.cas-ios-shell .cas-ugc-consent {
+  flex-wrap: wrap;
+}
+
+html.cas-ios-shell .cas-ugc-consent span {
+  flex: 1 1 12em;
+  min-width: 0;
+}

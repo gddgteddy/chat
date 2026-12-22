@@ -1,4 +1,4 @@
-const CACHE = 'cas-chat-v12'
+const CACHE = 'cas-chat-v13'
 
 self.addEventListener('install', (e) => {
   e.waitUntil(self.skipWaiting())
@@ -9,11 +9,6 @@ self.addEventListener('activate', (e) => {
     caches.keys()
       .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
-      .then(() => self.clients.matchAll({ type: 'window', includeUncontrolled: true }))
-      .then((clients) => Promise.all(clients.map((client) => {
-        if (typeof client.navigate === 'function') return client.navigate(client.url)
-        return null
-      })))
   )
 })
 

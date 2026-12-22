@@ -7,8 +7,10 @@ import jwt from 'jsonwebtoken'
 import { nanoid } from 'nanoid'
 import { WebSocketServer } from 'ws'
 import {
+  addBlock,
   canCommunicate,
   createGroup,
+  createReport,
   createUser,
   createUsersFromNames,
   deleteGroup,
@@ -25,7 +27,9 @@ import {
   getUserById,
   getUserByUsername,
   groupMemberIds,
+  isBlockedEither,
   isGroupMember,
+  listBlocksForUser,
   listCallsAdmin,
   listConversationsAdmin,
   listEligibleUsers,
@@ -34,10 +38,12 @@ import {
   listInbox,
   listMessageMetaAdmin,
   listMyGroups,
+  listReportsAdmin,
   listUngroupedUsers,
   listUsersAdmin,
   listUsersPublic,
   patchMessage,
+  removeBlock,
   splitAccountNames,
   listVisibleUserIds,
   logCallEvent,
@@ -49,6 +55,7 @@ import {
   isPlaceholderPublicKey,
   setKeywords,
   setUserStatus,
+  updateReport,
   updateUserAdmin,
   updateGroup,
   updateDisplayName,
@@ -193,6 +200,73 @@ app.put('/api/keywords', auth, (req, res) => {
   const list = req.body?.keywords
   if (!Array.isArray(list)) return res.status(400).json({ error: 'keywords 必须是数组' })
   res.json({ keywords: setKeywords(list) })
+})
+
+app.get('/api/blocks', auth, (req, res) => {
+  res.json({ blocks: listBlocksForUser(req.user.id) })
+})
+
+app.post('/api/blocks', auth, (req, res) => {
+  try {
+    const blockedId = String(req.body?.userId || req.body?.blockedId || '')
+    if (!blockedId) return res.status(400).json({ error: '缺少 userId' })
+    const blocks = addBlock(req.user.id, blockedId)
+    res.json({ ok: true, blocks })
+  } catch (e) {
+    res.status(400).json({ error: e.message || '拉黑失败' })
+  }
+})
+
+app.delete('/api/blocks/:userId', auth, (req, res) => {
+  try {
+    const blocks = removeBlock(req.user.id, String(req.params.userId || ''))
+    res.json({ ok: true, blocks })
+  } catch (e) {
+    res.status(400).json({ error: e.message || '取消拉黑失败' })
+  }
+})
+
+app.post('/api/reports', auth, (req, res) => {
+  try {
+    const reportedUserId = String(req.body?.reportedUserId || req.body?.userId || '')
+    if (!reportedUserId) return res.status(400).json({ error: '缺少 reportedUserId' })
+    const report = createReport({
+      reporterId: req.user.id,
+      reportedUserId,
+      messageId: req.body?.messageId || null,
+      reason: req.body?.reason || 'other',
+      note: req.body?.note || ''
+    })
+    res.json({ ok: true, report })
+  } catch (e) {
+    res.status(400).json({ error: e.message || '举报失败' })
+  }
+})
+
+app.get('/api/admin/reports', adminAuth, (req, res) => {
+  const status = req.query.status ? String(req.query.status) : null
+  const limit = Number(req.query.limit) || 200
+  res.json({ reports: listReportsAdmin({ status, limit }) })
+})
+
+app.patch('/api/admin/reports/:id', adminAuth, (req, res) => {
+  try {
+    const status = String(req.body?.status || '')
+    const rejectUser = !!req.body?.rejectUser
+    const action = req.body?.action || null
+    const result = updateReport(req.params.id, {
+      status,
+      action,
+      resolvedBy: req.admin.username || 'admin',
+      rejectUser
+    })
+    if (rejectUser && result.user?.id) {
+      kickUser(result.user.id, 'rejected')
+    }
+    res.json(result)
+  } catch (e) {
+    res.status(400).json({ error: e.message || '处理失败' })
+  }
 })
 
 function normalizeDevice(raw, req) {
@@ -603,13 +677,31 @@ function noStoreHtml(res) {
 
 app.use((req, res, next) => {
   const p = req.path || ''
-  if (p === '/' || p.endsWith('.html') || p === '/admin' || p === '/admin/' || p === '/sw.js') {
+  if (
+    p === '/' ||
+    p.endsWith('.html') ||
+    p === '/admin' ||
+    p === '/admin/' ||
+    p === '/privacy' ||
+    p === '/terms' ||
+    p === '/sw.js'
+  ) {
     noStoreHtml(res)
   } else if (p.startsWith('/assets/')) {
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
   }
   next()
 })
+
+function sendLegalPage(res, file) {
+  noStoreHtml(res)
+  res.sendFile(path.join(WEB_DIR, file), (err) => {
+    if (err) res.status(404).send('Page missing')
+  })
+}
+
+app.get(['/privacy', '/privacy/'], (_req, res) => sendLegalPage(res, 'privacy.html'))
+app.get(['/terms', '/terms/'], (_req, res) => sendLegalPage(res, 'terms.html'))
 
 app.use(express.static(WEB_DIR, { fallthrough: true, etag: true, lastModified: true }))
 app.get(['/admin', '/admin/'], (req, res) => {
@@ -762,7 +854,11 @@ wss.on('connection', (ws, req) => {
         return
       }
       if (!canCommunicate(userId, to)) {
-        ws.send(JSON.stringify({ type: 'error', error: '无权与该用户对话（通讯录中不可见）' }))
+        const blocked = isBlockedEither(userId, to)
+        ws.send(JSON.stringify({
+          type: 'error',
+          error: blocked ? '双方已拉黑，无法发送消息' : '无权与该用户对话（通讯录中不可见）'
+        }))
         return
       }
       if (!msg.ciphertext || !msg.nonce) {
@@ -829,7 +925,7 @@ wss.on('connection', (ws, req) => {
       const pendingRecipientIds = [...new Set(
         (Array.isArray(msg.pendingRecipientIds) ? msg.pendingRecipientIds : [])
           .map(String)
-          .filter((id) => id && id !== userId && memberSet.has(id) && getUserById(id))
+          .filter((id) => id && id !== userId && memberSet.has(id) && getUserById(id) && !isBlockedEither(userId, id))
       )]
       if (!recipients.length && !pendingRecipientIds.length) {
         ws.send(JSON.stringify({ type: 'error', error: '缺少收件人密文' }))
@@ -847,6 +943,7 @@ wss.on('connection', (ws, req) => {
         if (!to || to === userId || !memberSet.has(to)) continue
         if (!r.ciphertext || !r.nonce) continue
         if (!getUserById(to)) continue
+        if (isBlockedEither(userId, to)) continue
         if (isPlaceholderPublicKey(getUserById(to)?.publicKey)) continue
         const v = Number(r.v) === 2 ? 2 : 1
         const row = {

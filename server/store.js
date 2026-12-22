@@ -40,6 +40,8 @@ const activityFile = path.join(DATA_DIR, 'activity.json')
 const callsFile = path.join(DATA_DIR, 'calls.json')
 const groupsFile = path.join(DATA_DIR, 'groups.json')
 const pendingGroupFile = path.join(DATA_DIR, 'pending-group-deliveries.json')
+const blocksFile = path.join(DATA_DIR, 'blocks.json')
+const reportsFile = path.join(DATA_DIR, 'reports.json')
 const inboxDir = path.join(DATA_DIR, 'inbox')
 ensureDir(inboxDir)
 
@@ -52,6 +54,12 @@ let groups = readJson(groupsFile, [])
 let pendingGroupDeliveries = readJson(pendingGroupFile, {})
 if (!pendingGroupDeliveries || typeof pendingGroupDeliveries !== 'object') pendingGroupDeliveries = {}
 if (!Array.isArray(groups)) groups = []
+/** [{ id, blockerId, blockedId, createdAt }] */
+let blocks = readJson(blocksFile, [])
+if (!Array.isArray(blocks)) blocks = []
+/** [{ id, reporterId, reportedUserId, messageId, reason, note, status, createdAt, resolvedAt, resolvedBy, action }] */
+let reports = readJson(reportsFile, [])
+if (!Array.isArray(reports)) reports = []
 
 // Migrate legacy users → approved
 let migrated = false
@@ -96,6 +104,146 @@ function saveCalls() {
 
 function saveGroups() {
   writeJson(groupsFile, groups)
+}
+
+function saveBlocks() {
+  writeJson(blocksFile, blocks)
+}
+
+function saveReports() {
+  writeJson(reportsFile, reports.slice(-2000))
+}
+
+export function isBlockedEither(a, b) {
+  if (!a || !b || a === b) return false
+  return blocks.some(
+    (row) =>
+      (row.blockerId === a && row.blockedId === b) ||
+      (row.blockerId === b && row.blockedId === a)
+  )
+}
+
+export function listBlocksForUser(userId) {
+  const uid = String(userId || '')
+  return blocks
+    .filter((row) => row.blockerId === uid)
+    .map((row) => {
+      const u = getUserById(row.blockedId)
+      return {
+        id: row.id,
+        blockedId: row.blockedId,
+        createdAt: row.createdAt,
+        displayName: u ? (u.displayName || u.username) : row.blockedId,
+        username: u ? u.username : null
+      }
+    })
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+}
+
+export function addBlock(blockerId, blockedId) {
+  const blocker = getUserById(blockerId)
+  const blocked = getUserById(blockedId)
+  if (!blocker) throw new Error('未登录')
+  if (!blocked) throw new Error('对方不存在')
+  if (blockerId === blockedId) throw new Error('不能拉黑自己')
+  if (blocked.isSuperAdmin) throw new Error('不能拉黑管理员')
+  if (blocks.some((row) => row.blockerId === blockerId && row.blockedId === blockedId)) {
+    return listBlocksForUser(blockerId)
+  }
+  blocks.push({
+    id: nanoid(12),
+    blockerId,
+    blockedId,
+    createdAt: new Date().toISOString()
+  })
+  saveBlocks()
+  return listBlocksForUser(blockerId)
+}
+
+export function removeBlock(blockerId, blockedId) {
+  const before = blocks.length
+  blocks = blocks.filter((row) => !(row.blockerId === blockerId && row.blockedId === blockedId))
+  if (blocks.length !== before) saveBlocks()
+  return listBlocksForUser(blockerId)
+}
+
+const REPORT_REASONS = new Set([
+  'spam',
+  'harassment',
+  'illegal',
+  'sexual',
+  'other'
+])
+
+export function createReport({
+  reporterId,
+  reportedUserId,
+  messageId = null,
+  reason = 'other',
+  note = ''
+}) {
+  const reporter = getUserById(reporterId)
+  const reported = getUserById(reportedUserId)
+  if (!reporter) throw new Error('未登录')
+  if (!reported) throw new Error('被举报用户不存在')
+  if (reporterId === reportedUserId) throw new Error('不能举报自己')
+  const r = REPORT_REASONS.has(String(reason)) ? String(reason) : 'other'
+  const row = {
+    id: nanoid(14),
+    reporterId,
+    reportedUserId,
+    messageId: messageId ? String(messageId).slice(0, 64) : null,
+    reason: r,
+    note: String(note || '').slice(0, 500),
+    status: 'open',
+    createdAt: new Date().toISOString(),
+    resolvedAt: null,
+    resolvedBy: null,
+    action: null
+  }
+  reports.push(row)
+  saveReports()
+  return reportAdminView(row)
+}
+
+function reportAdminView(row) {
+  const reporter = getUserById(row.reporterId)
+  const reported = getUserById(row.reportedUserId)
+  return {
+    ...row,
+    reporterName: reporter ? (reporter.displayName || reporter.username) : row.reporterId,
+    reporterUsername: reporter ? reporter.username : null,
+    reportedName: reported ? (reported.displayName || reported.username) : row.reportedUserId,
+    reportedUsername: reported ? reported.username : null,
+    reportedStatus: reported ? (reported.status || 'approved') : null
+  }
+}
+
+export function listReportsAdmin({ status = null, limit = 200 } = {}) {
+  let list = reports.slice()
+  if (status) list = list.filter((r) => r.status === status)
+  return list
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+    .slice(0, Math.max(1, Math.min(500, Number(limit) || 200)))
+    .map(reportAdminView)
+}
+
+export function updateReport(reportId, { status, action = null, resolvedBy = 'admin', rejectUser = false } = {}) {
+  const row = reports.find((r) => r.id === reportId)
+  if (!row) throw new Error('举报不存在')
+  if (!['open', 'actioned', 'dismissed'].includes(status)) {
+    throw new Error('无效状态')
+  }
+  row.status = status
+  row.action = action ? String(action).slice(0, 200) : null
+  row.resolvedAt = new Date().toISOString()
+  row.resolvedBy = resolvedBy
+  saveReports()
+  let user = null
+  if (rejectUser && row.reportedUserId) {
+    user = setUserStatus(row.reportedUserId, 'rejected', resolvedBy)
+  }
+  return { report: reportAdminView(row), user }
 }
 
 export function isSuperAdmin(userOrId) {
@@ -523,9 +671,9 @@ export function listVisibleUserIds(viewerId) {
   const viewer = getUserById(viewerId)
   if (!viewer || (viewer.status || 'approved') !== 'approved') return new Set()
 
-  // Super admin sees everyone
+  // Super admin sees everyone except mutual blocks
   if (viewer.isSuperAdmin) {
-    return new Set(approvedPeerIds(viewerId))
+    return new Set(approvedPeerIds(viewerId).filter((id) => !isBlockedEither(viewerId, id)))
   }
 
   const ids = new Set()
@@ -563,6 +711,7 @@ export function listVisibleUserIds(viewerId) {
   for (const id of [...ids]) {
     const u = getUserById(id)
     if (!u || (u.status || 'approved') !== 'approved') ids.delete(id)
+    else if (isBlockedEither(viewerId, id)) ids.delete(id)
   }
   return ids
 }
@@ -570,6 +719,7 @@ export function listVisibleUserIds(viewerId) {
 /** One-way: if A can see B in contacts, A may message B (offline OK). */
 export function canSee(viewerId, targetId) {
   if (!viewerId || !targetId || viewerId === targetId) return false
+  if (isBlockedEither(viewerId, targetId)) return false
   const viewer = getUserById(viewerId)
   const target = getUserById(targetId)
   if (!viewer || !target) return false
@@ -579,7 +729,7 @@ export function canSee(viewerId, targetId) {
   return listVisibleUserIds(viewerId).has(targetId)
 }
 
-/** Messaging / presence gate — same as canSee (visible ⇒ can message). */
+/** Messaging / presence gate — same as canSee (visible ⇒ can message). Blocks apply both ways. */
 export function canCommunicate(a, b) {
   return canSee(a, b)
 }

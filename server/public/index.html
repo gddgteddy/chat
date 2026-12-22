@@ -11,9 +11,25 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icons/icon-192.png" />
     <title>恰恰</title>
+    <style id="cas-boot-critical">
+      html, body { margin: 0; height: 100%; background: #0b1f33; }
+      #cas-boot {
+        position: fixed; inset: 0; z-index: 2147483646;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        gap: 14px; background: #0b1f33; color: #f6f1e7;
+        font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+      }
+      #cas-boot img { width: 88px; height: 88px; border-radius: 20px; }
+      #cas-boot .cas-boot-title { font-size: 28px; font-weight: 600; letter-spacing: .04em; }
+      #cas-boot .cas-boot-sub { font-size: 14px; opacity: .72; }
+    </style>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap" rel="stylesheet" />
+    <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap" />
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+    <noscript>
+      <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap" rel="stylesheet" />
+    </noscript>
     <script>
       // Mark Electron before CSS so Windows shell never waits on a new installer.
       try {
@@ -21,11 +37,14 @@
           document.documentElement.classList.add('cas-desktop')
         }
       } catch (e) { /* ignore */ }
+      try {
+        if (window.casIosShell) document.documentElement.classList.add('cas-ios-shell')
+      } catch (e) { /* ignore */ }
       // HTML is no-store. When this shell id changes, clear SW/caches once and
       // reload so open clients pick up new web builds without asking users to tap refresh.
       // Keep in sync with chat/web/src/clientBuild.js (CLIENT_BUILD).
       ;(function () {
-        var BUILD = 'toast-preview-wide-2026-12-04'
+        var BUILD = 'ios-first-paint-2026-12-21'
         var KEY = 'cas-chat-shell-build'
         var FLAG = 'cas-chat-shell-reloading'
         try {
@@ -99,11 +118,18 @@
       html.cas-desktop .sheet-danger { color: #9b2c2c !important; -webkit-text-fill-color: #9b2c2c !important; }
       html.cas-desktop .sheet-avatar { color: #f6f1e7 !important; -webkit-text-fill-color: #f6f1e7 !important; }
     </style>
-    <script type="module" crossorigin src="/assets/main-ae8d5bed.js"></script>
+    <script type="module" crossorigin src="/assets/main-iosopt-20261221.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/modulepreload-polyfill-B5Qt9EMX.js">
     <link rel="stylesheet" crossorigin href="/assets/main-d017dd78.css">
+    <link rel="stylesheet" href="/ugc-safety.css">
+    <link rel="stylesheet" href="/ios-shell.css">
   </head>
   <body>
+    <div id="cas-boot" role="status" aria-live="polite">
+      <img src="/icons/icon-192.png" alt="" />
+      <div class="cas-boot-title">恰恰</div>
+      <div class="cas-boot-sub">正在打开…</div>
+    </div>
     <div id="app"></div>
     <script>
       // Chromium 80–84 (common on un-updated Android WebViews) parse this app
@@ -117,6 +143,28 @@
           return String(this).split(search).join(replacement)
         }
       }
+      ;(function () {
+        function hideBoot() {
+          var boot = document.getElementById('cas-boot')
+          if (!boot) return
+          if (document.querySelector('.auth,.app,.stage')) boot.remove()
+        }
+        try {
+          var obs = new MutationObserver(hideBoot)
+          obs.observe(document.documentElement, { childList: true, subtree: true })
+        } catch (e) {}
+        document.addEventListener('DOMContentLoaded', hideBoot)
+        window.addEventListener('load', hideBoot)
+        setTimeout(hideBoot, 12000)
+        try {
+          if (window.casIosShell && navigator.serviceWorker) {
+            navigator.serviceWorker.getRegistrations().then(function (regs) {
+              regs.forEach(function (r) { r.unregister() })
+            }).catch(function () {})
+          }
+        } catch (e) {}
+      })()
     </script>
+    <script src="/ugc-safety.js" defer></script>
   </body>
 </html>
